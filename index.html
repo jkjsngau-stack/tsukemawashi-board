@@ -509,7 +509,7 @@ function seatCast(sid,cid,kind,force,addSlotIfNone){
   castById(cid).status='wait';
   save(); closeSheet(); render();
 }
-function openNoSlot(sid,cid){ const t=S.tables[sid]; const el=document.getElementById('sheet');
+function openNoSlot(sid,cid){ sheetSid=sid; const t=S.tables[sid]; const el=document.getElementById('sheet');
   el.innerHTML=`<h3>空き枠がありません</h3><div class="sub">${sid} は 客${t.slots.length}名 に 女の子${t.slots.filter(x=>x.castId).length}人で全部埋まっています。${castName(cid)} を着けるなら枠を1つ足します（客数が +1 になります）。</div><div class="row"><button class="b" onclick="closeSheet();pick=null;render()">やめる</button><button class="b p" onclick="seatCast('${sid}','${cid}','help',false,true)">枠を足して着ける</button></div>`;
   el.classList.add('on'); document.getElementById('sbg').classList.add('on'); pick=null; render(); }
 function removeSeated(sid,cid){
@@ -559,7 +559,7 @@ let preCast=null;
 function stepSize(d){ const el=document.getElementById('f-size'); const max=Number(el.max)||20; let v=(Number(el.value)||1)+d; v=Math.max(1,Math.min(max,v)); el.value=v; const rec=Number(el.dataset.rec)||0; const over=rec&&v>rec; el.style.color=over?'#ffb020':''; document.getElementById('f-max').innerHTML=over?`<span class="t-amb">推奨${rec}名を超えています</span>`:`推奨 ${rec||'-'}名`; document.getElementById('slots').innerHTML=slotRows(v); }
 function openSeat(sid,cid){
   { const lk=linkedTo(sid); if(lk) sid=lk; const sd0=seatById(sid); if(sd0&&sd0.zone){ const w=FLOORS.flatMap(f=>f.seats).find(x=>x.parts&&x.parts.includes(sid)); if(w&&S.tables[w.id]) sid=w.id; } }
-  leaveArm=null;
+  leaveArm=null; sheetSid=sid;
   const s=seatById(sid); if(!s||s.type==='info'||s.type==='zone'||s.type==='dead') return; if(s&&s.parts&&!S.tables[sid]){ const busy=s.parts.filter(id=>S.tables[id]||linkedTo(id)); if(busy.length){ const el=document.getElementById('sheet'); el.innerHTML=`<h3>${s.label}</h3><div class="sub">${busy.map(id=>seatById(id).label).join('・')} に卓が入っているので、まとめては使えません。</div><div class="row"><button class="b" onclick="closeSheet()">閉じる</button></div>`; el.classList.add('on'); document.getElementById('sbg').classList.add('on'); return; } } const t=S.tables[sid]; const el=document.getElementById('sheet'); preCast=cid||null;
   let h=`<h3>${s.floor.name.split(' ')[1]} ${s.label} <span class="muted" style="font-size:12px">${sid}</span></h3>`;
   if(!t){
@@ -592,22 +592,25 @@ function openSeat(sid,cid){
   h+=`<div class="row"><button class="b" onclick="closeSheet()">閉じる</button></div>`; stMsg='';
   el.innerHTML=h; el.classList.add('on'); document.getElementById('sbg').classList.add('on');
 }
-function openRepeat(sid,cid,kind,prev,confirmJs){
+function openRepeat(sid,cid,kind,prev,confirmJs){ sheetSid=sid;
   const el=document.getElementById('sheet'); const last=prev[prev.length-1];
   el.innerHTML=`<h3 style="color:#ffb26b">同卓${prev.length+1}回目です</h3><div class="sub">${castName(cid)} はこの卓（${sid}）に${prev.length}回着いています。直近：${KINDS[last.kind]}で${mins(last.end-last.start)}分（${hhmm(last.start)}〜${hhmm(last.end)}）</div>
     
     <div class="row"><button class="b" onclick="closeSheet();pick=null;render()">やめる（別の子にする）</button><button class="b d" onclick="${confirmJs||`seatCast('${sid}','${cid}',${kind?"'"+kind+"'":'null'},true)`}">承知で着ける</button></div>`;
   el.classList.add('on'); document.getElementById('sbg').classList.add('on'); pick=null; render();
 }
-function openCastSheet(cid){ const c=castById(cid); const w=waitingFor(cid); const loc=castLocation(cid); const el=document.getElementById('sheet');
+function openCastSheet(cid){ sheetSid=null; const c=castById(cid); const w=waitingFor(cid); const loc=castLocation(cid); const el=document.getElementById('sheet');
   el.innerHTML=`<h3>${c.name} <span class="tag red">${w.length}被り</span></h3><div class="sub">今：${loc?loc+' に着席中':'待機'}</div><div class="list">${w.sort((a,b)=>(a.slot.since||0)-(b.slot.since||0)).map(x=>`<div class="li"><div class="nm">${x.sid}</div><div class="st"><span class="tag ${x.slot.kind}">${KINDS[x.slot.kind]}</span> 待ち <b data-since="${x.slot.since}">${elapsed(x.slot.since)}</b><br>卓残${fmt(x.table.end-now())} ／ 客${x.table.slots.length} 女${x.table.slots.filter(y=>y.castId).length}</div><button class="b s p" onclick="seatCast('${x.sid}','${cid}')">ここへ</button></div>`).join('')}</div><div class="row"><button class="b" onclick="closeSheet()">閉じる</button></div>`;
   el.classList.add('on'); document.getElementById('sbg').classList.add('on'); }
 let leaveArm=null;
 function confirmLeave(sid){ if(leaveArm===sid){ leaveArm=null; return true; } leaveArm=sid; const b=document.querySelector('.sheet .b.d'); if(b) b.textContent='もう一度押して退店を確定'; return false; }
-function closeSheet(){ leaveArm=null; preCast=null; document.getElementById('sheet').classList.remove('on'); document.getElementById('sbg').classList.remove('on'); }
+let sheetSid=null;
+// 他の端末の操作で、いま開いている入力画面を閉じる必要があるか。自分が開いている卓に関係する変更のときだけ閉じる
+function sheetStale(chg){ try{ const sd=sheetSid; if(!sd) return true; if(chg.has(sd)) return true; const s=seatById(sd); if(!s) return true; if(S.tables[sd]) return (S.tables[sd].linked||[]).some(id=>chg.has(id)); if(s.parts) return s.parts.some(id=>chg.has(id)||S.tables[id]||linkedTo(id)); return !!linkedTo(sd)||wholeActive(sd); }catch(e){ return true; } }
+function closeSheet(){ leaveArm=null; preCast=null; sheetSid=null; document.getElementById('sheet').classList.remove('on'); document.getElementById('sbg').classList.remove('on'); }
 function toggleRole(){ if(ROLE==='op'){ setRole('view'); } else if(!ME){ relogin(); } else { openPin(); } }
 async function relogin(){ if(!SB) return; const p=loginUI('この端末は操作用の登録がありません。担当番号とPINで入り直してください'); const el=document.getElementById('login'); if(el&&el.firstElementChild){ const c=document.createElement('button'); c.className='b'; c.style.cssText='width:100%;margin-top:8px'; c.textContent='やめる（閲覧のまま）'; c.onclick=()=>el.remove(); el.firstElementChild.appendChild(c); } const s=await p; if(s){ try{ sessionStorage.setItem('tm-fresh','1'); }catch(e){} location.reload(); } }
-function openPin(){ const el=document.getElementById('sheet'); el.innerHTML=`<h3>操作用に切り替え</h3><div class="sub">自分のPINを入力</div><input id="pin" type="text" name="tmcode2" inputmode="numeric" autocomplete="one-time-code" data-lpignore="true" data-1p-ignore style="width:100%;-webkit-text-security:disc" placeholder="PIN" onkeydown="if(event.key==='Enter'){event.preventDefault();pinGo();}"><div id="pin-msg" class="muted" style="color:#ff6b6b;min-height:16px;margin-top:4px"></div><div class="row"><button class="b" onclick="closeSheet()">やめる</button><button class="b p" onclick="pinGo()">切り替え</button></div>`; el.classList.add('on'); document.getElementById('sbg').classList.add('on'); setTimeout(()=>{ const p=document.getElementById('pin'); if(p) p.focus(); },50); }
+function openPin(){ sheetSid=null; const el=document.getElementById('sheet'); el.innerHTML=`<h3>操作用に切り替え</h3><div class="sub">自分のPINを入力</div><input id="pin" type="text" name="tmcode2" inputmode="numeric" autocomplete="one-time-code" data-lpignore="true" data-1p-ignore style="width:100%;-webkit-text-security:disc" placeholder="PIN" onkeydown="if(event.key==='Enter'){event.preventDefault();pinGo();}"><div id="pin-msg" class="muted" style="color:#ff6b6b;min-height:16px;margin-top:4px"></div><div class="row"><button class="b" onclick="closeSheet()">やめる</button><button class="b p" onclick="pinGo()">切り替え</button></div>`; el.classList.add('on'); document.getElementById('sbg').classList.add('on'); setTimeout(()=>{ const p=document.getElementById('pin'); if(p) p.focus(); },50); }
 async function pinGo(){ const el=document.getElementById('pin'); const ok=await tryOp(el.value.normalize('NFKC').trim()); if(ok){ try{ sessionStorage.setItem('tm-mode','op'); }catch(e){} closeSheet(); setRole('op'); badge('同期中 ✓'); syncPush(); } else { el.value=''; el.placeholder='PINが違います'; const pm=document.getElementById('pin-msg'); if(pm) pm.textContent='PINが違います。自分の番号のPINを入れてください'; } }
 function switchTab(t){ tab=t; document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t)); ['map','cast','board','set','log'].forEach(x=>document.getElementById('tab-'+x).style.display=(x===t)?'block':'none'); render(); if(t==='log') renderLog(); }
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
@@ -786,11 +789,11 @@ async function syncStart(){ document.body.classList.add('syncwait');
       S.casts=[...m.values()].sort((a,b)=>a.o-b.o).map(({o,...c})=>c); }
     markGot('casts'); applyRender(); },err));
   SY.unsub.push(db.collection('tables').onSnapshot(snap=>{ if(snap.metadata.fromCache&&!SY.ready) return;
-    const seen=new Set(); let changed=false;
-    snap.docs.forEach(d=>{ const sid=d.id, path='tables/'+sid; seen.add(sid); if(isBusy(path)||!ids.has(sid)) return; const b=JSON.parse(JSON.stringify(d.data()||{})); const js=stab(b); if(SY.synced[path]===js) return; changed=true; SY.synced[path]=js; b.slots=b.slots||[]; b.linked=(b.linked||[]).filter(x=>ids.has(x)); S.tables[sid]=b; });
-    for(const sid of Object.keys(S.tables)){ const path='tables/'+sid; if(!seen.has(sid)&&!isBusy(path)){ delete S.tables[sid]; delete SY.synced[path]; changed=true; } }
+    const seen=new Set(); let changed=false; const chg=new Set();
+    snap.docs.forEach(d=>{ const sid=d.id, path='tables/'+sid; seen.add(sid); if(isBusy(path)||!ids.has(sid)) return; const b=JSON.parse(JSON.stringify(d.data()||{})); const js=stab(b); if(SY.synced[path]===js) return; changed=true; chg.add(sid); SY.synced[path]=js; b.slots=b.slots||[]; b.linked=(b.linked||[]).filter(x=>ids.has(x)); S.tables[sid]=b; });
+    for(const sid of Object.keys(S.tables)){ const path='tables/'+sid; if(!seen.has(sid)&&!isBusy(path)){ delete S.tables[sid]; delete SY.synced[path]; changed=true; chg.add(sid); } }
     const first=!SY.got.tables; markGot('tables');
-    if(changed||first){ if(changed&&!first&&document.getElementById('sheet').classList.contains('on')){ pick=null; closeSheet(); } applyRender(); } },err));
+    if(changed||first){ if(changed&&!first&&document.getElementById('sheet').classList.contains('on')&&sheetStale(chg)){ pick=null; closeSheet(); } applyRender(); } },err));
   SY.unsub.push(subHist());
   setInterval(()=>{ if(SY.db&&bizCut()!==SY.histCut){ location.reload(); } },60000);
 }
