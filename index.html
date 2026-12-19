@@ -191,6 +191,7 @@ body.syncwait main{opacity:.35;pointer-events:none}
       <label>セット時間（分）</label><input type="number" id="s-set" value="60">
       <label>延長（分）</label><input type="number" id="s-ext" value="60">
       <label>ハーフ延長（分）</label><input type="number" id="s-half" value="30">
+      <label>入店時刻の切り捨て（分単位・0で切り捨てなし）</label><input type="number" id="s-round" value="10">
       <label>フリー・ヘルプ「そろそろ」（分）</label><input type="number" id="s-soon" value="15">
       <label>フリー・ヘルプ「回す」（分）</label><input type="number" id="s-turn" value="20">
       <label>残り時間 事前確認（分前・黄）</label><input type="number" id="s-left2" value="15">
@@ -283,7 +284,7 @@ const KINDS = {hon:'本指名', jo:'場内', free:'フリー', help:'ヘルプ'}
    枠(slot) = 客1人分 {kind, castId|null, start|null, want:castId|null}
      want = 指名で呼ばれているが、まだ着いていないキャスト（待ち） */
 let S=null; const KEY='tsukemawashi-prod-v1';
-function fresh(){ return { settings:{set:60,ext:60,half:30,soon:15,turn:20,left:10,left2:15,noone:5},
+function fresh(){ return { settings:{set:60,ext:60,half:30,soon:15,turn:20,left:10,left2:15,noone:5,round:10},
   casts: DEFAULT_CASTS.map((n,i)=>({id:'c'+i,name:n,on:false,status:'wait'})), tables:{}, history:[] }; }
 function load(){ S=fresh(); try{ const j=localStorage.getItem(KEY); if(j){ const parsed=JSON.parse(j); const f=fresh(); S={...f,...parsed, settings:{...f.settings,...(parsed.settings||{})}, casts:parsed.casts||f.casts, tables:parsed.tables||{}, history:parsed.history||[]};
     const ids=new Set(FLOORS.flatMap(fl=>fl.seats.map(x=>x.id))); for(const k of Object.keys(S.tables)){ if(!ids.has(k)) delete S.tables[k]; }
@@ -525,7 +526,7 @@ function moveCast(sid,cid){ pick={castId:cid,from:sid}; closeSheet(); switchTab(
 function setStatus(cid,st){ if(ROLE==='view') return; castById(cid).status=st; save(); render(); }
 function toggleCast(cid){ if(ROLE==='view') return; const c=castById(cid); if(c.on&&(castLocation(cid)||waitingFor(cid).length)) return; c.on=!c.on; c.status='wait'; save(); render(); }
 function addCast(){ if(ROLE==='view') return; const v=document.getElementById('newcast').value.trim(); if(!v) return; S.casts.push({id:'c'+Date.now(),name:v,on:true,status:'wait'}); document.getElementById('newcast').value=''; save(); render(); }
-function saveSettings(){ if(ROLE==='view') return; const g=id=>Number(document.getElementById(id).value)||0; S.settings={set:g('s-set'),ext:g('s-ext'),half:g('s-half'),soon:g('s-soon'),turn:g('s-turn'),left:g('s-left'),left2:g('s-left2'),noone:g('s-noone')}; save(); switchTab('map'); }
+function saveSettings(){ if(ROLE==='view') return; const g=id=>Number(document.getElementById(id).value)||0; S.settings={set:g('s-set'),ext:g('s-ext'),half:g('s-half'),soon:g('s-soon'),turn:g('s-turn'),left:g('s-left'),left2:g('s-left2'),noone:g('s-noone'),round:Math.max(0,Math.min(60,g('s-round')))}; save(); switchTab('map'); }
 
 function addSlotTo(t,kind,cid,moveIfSeated,atOpen){
   const slot={kind,castId:null,start:null,want:null};
@@ -537,6 +538,7 @@ function addSlotTo(t,kind,cid,moveIfSeated,atOpen){
 function startTable(sid){ if(ROLE==='view') return;
   const n=Number(document.getElementById('f-size').value)||1;
   const t={start:now(),end:now()+S.settings.set*60000,ext:0,slots:[],lastEmpty:now(),linked:linkSel.filter(id=>id!==sid&&seatFree(id))}; linkSel=[];
+  { const r=Number(S.settings.round)||0; if(r>0){ const d=new Date(t.start); const m=d.getMinutes(); d.setMinutes(m-(m%r),0,0); t.startAt=d.getTime(); t.end=t.startAt+S.settings.set*60000; } }
   S.tables[sid]=t; for(let i=0;i<n;i++){ const k=document.getElementById('k'+i).value, c=document.getElementById('c'+i).value; addSlotTo(t,k,c||null, i===0&&preCast&&c===preCast, true); }
   refull(t); save(); closeSheet(); render();
 }
@@ -549,7 +551,8 @@ let stMsg='';
 function setStart(sid){ if(ROLE==='view') return; const t=S.tables[sid]; const el=document.getElementById('st-time'); const v=el?el.value:''; if(!t||!/^\d\d:\d\d/.test(v)){ stMsg='時刻を入れてください'; openSeat(sid); return; } const cur=t.startAt||t.start; const hm=v.slice(0,5); if(hm===hhmm(cur)){ stMsg='時刻が同じです（変更なし）'; openSeat(sid); return; } const d=new Date(); d.setHours(Number(hm.slice(0,2)),Number(hm.slice(3,5)),0,0); let ts=d.getTime(); if(ts>now()+5*60000) ts-=86400000; const delta=ts-cur; const near=x=>x&&x>=cur-3000&&x<=cur+180000; const sh=x=>Math.min(now(),x+delta); if(near(t.lastEmpty)) t.lastEmpty=sh(t.lastEmpty); if(near(t.notFullSince)) t.notFullSince=sh(t.notFullSince); t.slots.forEach(x=>{ if(x.castId){ if(near(x.start)) x.start=sh(x.start); } else if(near(x.since)) x.since=sh(x.since); }); t.startAt=ts; t.end+=delta; stMsg='入店時刻を '+hhmm(cur)+' → '+hm+' に変更しました（終了予定 '+hhmm(t.end)+'）'; save(); openSeat(sid); render(); }
 function extend(sid,m){ if(ROLE==='view') return; const t=S.tables[sid]; t.end+=m*60000; t.ext++; save(); openSeat(sid); render(); }
 function leaveTable(sid){ if(ROLE==='view') return; const t=S.tables[sid]; t.slots.forEach(s=>{ if(s.castId){ S.history.push({sid,tkey:t.start,castId:s.castId,start:s.start,end:now(),kind:occKind(s),reason:'close'}); const c=castById(s.castId); if(c) c.status='wait'; } }); delete S.tables[sid]; save(); closeSheet(); render(); }
-function moveTable(sid){ if(ROLE==='view') return; const to=document.getElementById('m-to').value; const td=seatById(to); if(!to||!td||S.tables[to]) return; if(td.hidden){ if(td.parts.some(id=>S.tables[id]||linkedTo(id))) return; } else if(!seatFree(to)) return; S.tables[to]=S.tables[sid]; S.tables[to].linked=[]; delete S.tables[sid]; save(); closeSheet(); render(); }
+function seatName(x){ return (x.type==='vip'&&!/VIP/.test(x.label)?'VIP ':'')+x.label; }
+function moveTable(sid){ if(ROLE==='view') return; const to=document.getElementById('m-to').value; const td=seatById(to); if(!to){ stMsg='移動先の席を選んでください'; openSeat(sid); return; } if(!td||S.tables[to]) return; if(td.hidden){ if(td.parts.some(id=>S.tables[id]||linkedTo(id))) return; } else if(!seatFree(to)) return; const ex=(document.getElementById('m-ext')||{}).value||'0'; const m=ex==='ext'?S.settings.ext:ex==='half'?S.settings.half:0; const t=S.tables[sid]; if(m>0){ t.end+=m*60000; t.ext=(t.ext||0)+1; } S.tables[to]=t; S.tables[to].linked=[]; delete S.tables[sid]; const fl=f=>f.seats.some(x=>x.id===sid); const from=seatById(sid); save(); stMsg='TCしました：'+(from?seatName(from):sid)+' → '+seatName(td)+(m>0?'（延長＋'+m+'分・終了予定 '+hhmm(t.end)+'）':''); openSeat(to); render(); }
 
 /* ========= 卓詳細シート ========= */
 function castOpts(sel){ return `<option value="">（なし）</option>`+S.casts.filter(c=>c.on).map(c=>`<option value="${c.id}" ${sel===c.id?'selected':''}>${c.name}${castLocation(c.id)?'（'+castLocation(c.id)+'）':''}</option>`).join(''); }
@@ -573,6 +576,9 @@ function openSeat(sid,cid){
     const left=t.end-now(); const seated=t.slots.filter(x=>x.castId).length, short=t.slots.length-seated;
     h+=`<div class="sub">入店 ${hhmm(t.startAt||t.start)} ・ 終了予定 ${hhmm(t.end)} ・ 延長${t.ext}回</div>
       <div class="row" style="align-items:center"><span class="muted">入店時刻</span><input type="time" id="st-time" value="${hhmm(t.startAt||t.start)}" style="width:130px"><button class="b s p" onclick="setStart('${sid}')">時刻を変更</button></div>${stMsg?`<div id="st-msg" style="color:#9be7a8;font-weight:700;margin:2px 0 6px">${stMsg}</div>`:''}
+      <div class="sub" style="margin-top:10px">TC（テーブル移動）</div>
+      <div class="row"><select id="m-to" style="flex:1"><option value="">移動先の席を選ぶ…</option>${FLOORS.map(f=>{ const o=f.seats.filter(x=>seatFree(x.id)||(x.hidden&&!S.tables[x.id]&&!x.parts.some(id=>S.tables[id]||linkedTo(id)))).map(x=>`<option value="${x.id}">${seatName(x)}</option>`).join(''); return o?`<optgroup label="${f.name}">${o}</optgroup>`:''; }).join('')}</select></div>
+      <div class="row"><select id="m-ext"><option value="0">延長なし</option><option value="half">ハーフ延長（${S.settings.half}分）</option><option value="ext">延長（${S.settings.ext}分）</option></select><button class="b s p" onclick="moveTable('${sid}')">TCする</button></div>
       <div class="row" style="gap:16px"><div class="big" style="color:${left<=S.settings.left*60000?'#ff9a94':left<=S.settings.left2*60000?'#f0c674':'inherit'}"><span data-since-end="${t.end}" data-tl="1" data-end="${t.end}">${remain(t.end)}</span><small>残り</small></div><div class="big">${t.slots.length}<small>客</small> ${seated}<small>女</small> <span style="color:${short>0?'#ff9a94':'#9be7a8'}">${short>0?'-'+short:'OK'}</span></div></div>
       ${seated===0?`<div class="alert" style="margin-bottom:6px">女の子ゼロ <b data-since="${t.lastEmpty||t.start}">${elapsed(t.lastEmpty||t.start)}</b> 経過</div>`:''}
       <div class="row"><button class="b" onclick="extend('${sid}',${S.settings.ext})">延長 +${S.settings.ext}分</button><button class="b" onclick="extend('${sid}',${S.settings.half})">ハーフ +${S.settings.half}分</button></div>
@@ -586,7 +592,6 @@ function openSeat(sid,cid){
       <div class="chips" id="linkchips" data-sid="${sid}" style="flex-wrap:wrap">${linkChips(sid,linkSel=[])}</div>${linkChips(sid,[])?`<div class="row"><button class="b s" onclick="linkSeats('${sid}')">選んだ席をつなげる</button></div>`:''}
       <div class="sub" style="margin-top:10px">枠を追加（場内・ヘルプ・本指名・フリー）</div>
       <div class="row"><select id="a-kind">${kindOpts('jo')}</select><select id="a-cast" style="flex:1">${castOpts()}</select><button class="b s p" onclick="addSlot('${sid}')">追加</button></div>
-      <div class="row"><select id="m-to" style="flex:1"><option value="">席移動先…</option>${FLOORS.flatMap(f=>f.seats.filter(x=>seatFree(x.id)||(x.hidden&&!S.tables[x.id]&&!x.parts.some(id=>S.tables[id]||linkedTo(id)))).map(x=>`<option value="${x.id}">${x.id}</option>`)).join('')}</select><button class="b s" onclick="moveTable('${sid}')">席移動</button></div>
       <div class="row"><button class="b d" onclick="if(confirmLeave('${sid}'))leaveTable('${sid}')">退店（席を空ける）</button></div>`;
   }
   h+=`<div class="row"><button class="b" onclick="closeSheet()">閉じる</button></div>`; stMsg='';
@@ -799,7 +804,7 @@ async function syncStart(){ document.body.classList.add('syncwait');
 }
 
 load(); AUD.prev=audSnap();
-function fillSettingsInputs(){ const st=S.settings; ['set','ext','half','soon','turn','left','left2','noone'].forEach(k=>{ const e=document.getElementById('s-'+k); if(e) e.value=st[k]; }); }
+function fillSettingsInputs(){ const st=S.settings; ['set','ext','half','soon','turn','left','left2','noone','round'].forEach(k=>{ const e=document.getElementById('s-'+k); if(e) e.value=st[k]; }); }
 fillSettingsInputs();
 window.addEventListener('resize',()=>render());
 if(location.hash==='#view') setRole('view'); else render(); setInterval(render, 15000); setInterval(tick, 1000); syncStart();
