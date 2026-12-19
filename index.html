@@ -115,6 +115,10 @@ main{padding:10px 12px 130px}
 .chip.move{border-color:var(--amber);color:#f0c674}
 .chip .n{font-size:10.5px;color:var(--muted);margin-left:4px}
 .chip.sel .n{color:#dde}
+#waiting{display:grid;grid-template-columns:1fr 1fr;gap:6px;max-height:30vh;overflow-y:auto;overflow-x:hidden}
+#waiting .chip{border-radius:10px;padding:10px 10px;font-size:14.5px;display:flex;justify-content:space-between;align-items:center;min-width:0;white-space:nowrap;overflow:hidden}
+#waiting .muted{grid-column:1/-1}
+main{padding-bottom:calc(30vh + 70px)}
 .hint{font-size:12px;color:#f0c674;margin-top:6px;min-height:14px}
 .sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9;display:none}
 .sheet-bg.on{display:block}
@@ -424,17 +428,18 @@ function renderFloors(){
   });
   el.innerHTML=h;
 }
+function byKana(a,b){ return String(a.name).localeCompare(String(b.name),'ja'); }
 function renderDock(){
-  const w=S.casts.filter(c=>c.on&&!castLocation(c.id));
+  const w=S.casts.filter(c=>c.on&&!castLocation(c.id)).sort(byKana);
   document.getElementById('waiting').innerHTML=w.length?w.map(c=>{ const p=waitingFor(c.id).length;
     return `<div class="chip ${pick&&pick.castId===c.id&&!pick.from?'sel':''} ${c.status==='move'?'move':''}" onclick="pickCast('${c.id}')">${c.name}${c.status==='move'?'<span class="n">移動中</span>':''}${c.status==='break'?'<span class="n">休憩</span>':''}${p?'<span class="n">指'+p+'</span>':''}</div>`; }).join('')
     :'<span class="muted">待機中のキャストはいません（設定タブで出勤を付けてください）</span>';
   document.getElementById('hint').textContent = pick ? castName(pick.castId)+' を選択中 → 席をタップで空き枠へ ／ 名前をタップでその子と交代 ／ 「待」をタップでヘルプに入る' : '';
 }
-function renderRoster(){ document.getElementById('roster').innerHTML=S.casts.map(c=>`<div class="chip ${c.on?'sel':''}" onclick="toggleCast('${c.id}')">${c.name}</div>`).join(''); }
+function renderRoster(){ document.getElementById('roster').innerHTML=S.casts.slice().sort(byKana).map(c=>`<div class="chip ${c.on?'sel':''}" onclick="toggleCast('${c.id}')">${c.name}</div>`).join(''); }
 function renderCastTab(){
   const el=document.getElementById('tab-cast'); let h='';
-  S.casts.filter(c=>c.on).forEach(c=>{
+  S.casts.filter(c=>c.on).sort(byKana).forEach(c=>{
     const loc=castLocation(c.id); const slot=loc?S.tables[loc].slots.find(x=>x.castId===c.id):null;
     const w=waitingFor(c.id); const cnt=S.history.filter(x=>x.castId===c.id).length+(loc?1:0);
     const status= loc ? `<span class="n-${occKind(slot)}">${loc}</span> に着席中 <span data-since="${slot.start}">${elapsed(slot.start)}</span>（${KINDS[occKind(slot)]}${occKind(slot)==='help'&&slot.want?'・'+castName(slot.want)+'の枠':''}）` : c.status==='move'?'移動中':c.status==='break'?'休憩':'待機';
@@ -555,7 +560,7 @@ function seatName(x){ return (x.type==='vip'&&!/VIP/.test(x.label)?'VIP ':'')+x.
 function moveTable(sid){ if(ROLE==='view') return; const to=document.getElementById('m-to').value; const td=seatById(to); if(!to){ stMsg='移動先の席を選んでください'; openSeat(sid); return; } if(!td||S.tables[to]) return; if(td.hidden){ if(td.parts.some(id=>S.tables[id]||linkedTo(id))) return; } else if(!seatFree(to)) return; const ex=(document.getElementById('m-ext')||{}).value||'0'; const m=ex==='ext'?S.settings.ext:ex==='half'?S.settings.half:0; const t=S.tables[sid]; if(m>0){ t.end+=m*60000; t.ext=(t.ext||0)+1; } S.tables[to]=t; S.tables[to].linked=[]; delete S.tables[sid]; const fl=f=>f.seats.some(x=>x.id===sid); const from=seatById(sid); save(); stMsg='TCしました：'+(from?seatName(from):sid)+' → '+seatName(td)+(m>0?'（延長＋'+m+'分・終了予定 '+hhmm(t.end)+'）':''); openSeat(to); render(); }
 
 /* ========= 卓詳細シート ========= */
-function castOpts(sel){ return `<option value="">（なし）</option>`+S.casts.filter(c=>c.on).map(c=>`<option value="${c.id}" ${sel===c.id?'selected':''}>${c.name}${castLocation(c.id)?'（'+castLocation(c.id)+'）':''}</option>`).join(''); }
+function castOpts(sel){ return `<option value="">（なし）</option>`+S.casts.filter(c=>c.on).sort(byKana).map(c=>`<option value="${c.id}" ${sel===c.id?'selected':''}>${c.name}${castLocation(c.id)?'（'+castLocation(c.id)+'）':''}</option>`).join(''); }
 function kindOpts(sel){ return Object.entries(KINDS).map(([k,v])=>`<option value="${k}" ${sel===k?'selected':''}>${v}</option>`).join(''); }
 function slotRows(n){ let h=''; for(let i=0;i<n;i++) h+=`<div class="slotrow"><span>${i+1}</span><select id="k${i}">${kindOpts(i===0&&preCast?'free':'free')}</select><select id="c${i}">${castOpts(i===0?preCast:null)}</select></div>`; return h; }
 let preCast=null;
